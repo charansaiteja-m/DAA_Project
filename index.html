@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark;
---bg:#000;--glass:rgba(18,18,20,.72);--line:rgba(212,175,55,.25);--h:#E8E8EC;--b:#A3A3AB;--acc:#D4AF37;--acc2:#8A6D1D;--code:#050505}
+--bg:#000;--glass:rgba(18,18,20,.72);--line:rgba(212,175,55,.25);--h:#E8E8EC;--b:#A3A3AB;--acc:#D4AF37;--acc2:#8A6D1D}
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;min-height:100vh;background:var(--bg);color:var(--b);font:400 15px/1.6 'Inter',system-ui,sans-serif;
@@ -57,10 +57,6 @@ button:active,.btn-link:active{transform:scale(.98)}
 .stats b{color:var(--h);font:500 15px 'JetBrains Mono',monospace}
 .verdict{font-weight:600;font-size:13px;margin-bottom:10px}
 .opt .verdict{color:#E6C65C}.sub .verdict{color:#FCA5A5}
-.codehead{display:flex;justify-content:space-between;align-items:center;font-size:13px}
-.codehead button{padding:6px 14px;font-size:12.5px}
-pre{margin:0;background:var(--code);border:1px solid rgba(192,192,200,.14);border-radius:12px;padding:16px;overflow-x:auto;max-height:340px;overflow-y:auto}
-code{font:400 12.5px/1.6 'JetBrains Mono',monospace;color:#CBD5E1;white-space:pre}
 .badge{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:500 11.5px 'JetBrains Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:#E6C65C;background:rgba(212,175,55,.08);margin-bottom:14px}
 .badge i{width:7px;height:7px;border-radius:50%;background:#E6C65C;animation:pulse 2.2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(230,198,92,.55)}70%{box-shadow:0 0 0 9px rgba(230,198,92,0)}100%{box-shadow:0 0 0 0 rgba(230,198,92,0)}}
@@ -206,81 +202,11 @@ function dynamic(w, B){
   return {idx, ops};
 }
 
-/* ---------- Python source shown to the user ---------- */
-const PY = {
-brute: `def brute_force(prices, balance):
-    best = {"sum": 0, "picked": []}
-    picked = []
-
-    def solve(i, total):
-        if i == len(prices):
-            if total <= balance and total > best["sum"]:
-                best["sum"] = total
-                best["picked"] = picked[:]
-            return
-        picked.append(i)              # include item i
-        solve(i + 1, total + prices[i])
-        picked.pop()
-        solve(i + 1, total)           # skip item i
-
-    solve(0, 0)
-    return best["picked"], best["sum"]`,
-greedy: `def greedy(prices, balance):
-    order = sorted(range(len(prices)), key=lambda i: prices[i], reverse=True)
-    picked, left = [], balance
-    for i in order:
-        if prices[i] <= left:         # take it if it still fits
-            picked.append(i)
-            left -= prices[i]
-    return picked, balance - left`,
-back: `def backtracking(prices, balance):
-    order = sorted(range(len(prices)), key=lambda i: prices[i], reverse=True)
-    p = [prices[i] for i in order]
-    suffix = [0] * (len(p) + 1)
-    for i in range(len(p) - 1, -1, -1):
-        suffix[i] = suffix[i + 1] + p[i]
-    best = {"sum": 0, "picked": []}
-    picked = []
-
-    def solve(i, total):
-        if total > balance:                       # over budget: prune
-            return
-        if total > best["sum"]:
-            best["sum"], best["picked"] = total, picked[:]
-        if best["sum"] == balance:                # perfect: stop searching
-            return
-        if i == len(p) or total + suffix[i] <= best["sum"]:
-            return                                # cannot beat best: prune
-        picked.append(i)
-        solve(i + 1, total + p[i])
-        picked.pop()
-        if best["sum"] != balance:
-            solve(i + 1, total)
-
-    solve(0, 0)
-    return [order[k] for k in best["picked"]], best["sum"]`,
-dp: `def dynamic_programming(prices, balance):
-    parent = [-1] * (balance + 1)     # -1 = unreachable
-    parent[0] = -2                    # sum 0 is reachable
-    for i, price in enumerate(prices):
-        for s in range(balance, price - 1, -1):
-            if parent[s] == -1 and parent[s - price] != -1:
-                parent[s] = i         # item i first made sum s reachable
-    best = balance
-    while parent[best] == -1:
-        best -= 1
-    picked, s = [], best
-    while s > 0:
-        i = parent[s]
-        picked.append(i)
-        s -= prices[i]
-    return picked, best`
-};
 const ALGOS = [
- {k:'brute', f:bruteForce, name:'Brute Force', t:'O(2^n)', s:'O(n)', fn:'brute_force'},
- {k:'greedy', f:greedy, name:'Greedy', t:'O(n log n)', s:'O(n)', fn:'greedy'},
- {k:'back', f:backtracking, name:'Backtracking', t:'O(2^n) worst-case', s:'O(n)', fn:'backtracking'},
- {k:'dp', f:dynamic, name:'Dynamic Programming', t:'O(n * B)', s:'O(B)', fn:'dynamic_programming'}
+ {k:'brute', f:bruteForce, name:'Brute Force', t:'O(2^n)', s:'O(n)'},
+ {k:'greedy', f:greedy, name:'Greedy', t:'O(n log n)', s:'O(n)'},
+ {k:'back', f:backtracking, name:'Backtracking', t:'O(2^n) worst-case', s:'O(n)'},
+ {k:'dp', f:dynamic, name:'Dynamic Programming', t:'O(n * B)', s:'O(B)'}
 ];
 
 function explain(a, r, spent, B, n){
@@ -330,7 +256,6 @@ function run(){
     const spent = idx.reduce((s, i) => s + w[i], 0);
     const waste = B - spent;
     const opt = waste === 0;
-    const py = PY[a.k] + `\n\n\nprices = ${JSON.stringify(w)}\nbalance = ${B}\npicked, spent = ${a.fn}(prices, balance)\nprint("Picked prices:", sorted(prices[i] for i in picked))\nprint("Spent:", spent, "| Waste:", balance - spent)`;
     return `<article class="glass card" data-k="${a.k}">
 <div><h3>${a.name}</h3><div class="pills" style="margin-top:10px"><span class="pill">Time: ${a.t}</span><span class="pill">Space: ${a.s}</span></div></div>
 <p>${explain(a, r, spent, B, w.length)}</p>
@@ -340,8 +265,6 @@ function run(){
 <div class="tags">${idx.length ? idx.map(i => `<span class="tag">${esc(names[i])}</span>`).join('') : '<span class="tag">Nothing fits</span>'}</div>
 <div class="stats"><div><span>Total spent</span><b class="cnt" data-n="${spent}">${spent}</b></div><div><span>Remaining balance</span><b class="cnt" data-n="${waste}">${waste}</b></div></div>
 </div>
-<div class="codehead"><span>Python 3</span><button class="btn-s copy" type="button">Copy Code</button></div>
-<pre><code>${esc(py)}</code></pre>
 </article>`;
   }).join('');
   $('out').style.display = 'block';
@@ -358,19 +281,6 @@ function setFilter(k){
   $('grid').style.gridTemplateColumns = k === 'all' ? '' : '1fr';
 }
 $('filters').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setFilter(b.dataset.f); });
-
-$('grid').addEventListener('click', async e => {
-  const btn = e.target.closest('.copy'); if (!btn) return;
-  const text = btn.closest('.card').querySelector('code').textContent;
-  try { await navigator.clipboard.writeText(text); }
-  catch (_) {
-    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); } catch (__) {}
-    ta.remove();
-  }
-  btn.textContent = 'Copied!';
-  setTimeout(() => btn.textContent = 'Copy Code', 1600);
-});
 
 const NAMES = ['Headphones','Keyboard','Webcam','Notebook','Water Bottle','Desk Lamp','Phone Case','Backpack','Mouse Pad','Charger','Speaker','Monitor Riser','Smart Plug','Sketchbook','USB-C Hub','Laptop Stand'];
 
