@@ -89,13 +89,16 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 .modal-actions .btn-s,.modal-actions .btn-link{padding:6px 14px;font-size:12.5px}
 #readmeBody{white-space:pre-wrap;font:400 13px/1.65 'JetBrains Mono',monospace;color:var(--h);margin:0}
 .dp-panel{margin-top:22px}
-.dp-panel table{width:100%;margin:14px 0;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
-.dp-panel th,.dp-panel td{padding:9px 6px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-.dp-panel thead th:first-child{width:32%}
-.dp-panel thead th:last-child{width:21%}
-.dp-panel tr>:last-child{text-align:right}
-.dp-panel tbody td:last-child{color:#E6C65C;font-weight:600}
+.dp-scroll{overflow-x:auto}
+.dp-panel table{width:100%;margin:14px 0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.dp-panel th,.dp-panel td{padding:8px 7px;text-align:center;white-space:nowrap;border:1px solid var(--line)}
+.dp-panel th:first-child{text-align:left;position:sticky;left:0;background:#171613}
+.dp-panel thead th{color:var(--acc)}
+.dp-panel td.dp-one{color:#E6C65C;background:rgba(212,175,55,.08);font-weight:600}
+.dp-panel td.dp-zero{color:var(--b)}
+.dp-panel td.dp-best{background:#70591e;color:#fff;font-weight:700;outline:2px solid #E6C65C;outline-offset:-2px}
 .dp-panel small{display:block;color:var(--b)}
+#dpNote{font-size:12px}
 @media(max-width:860px){.grid,.cols,.fields{grid-template-columns:1fr}.glass{padding:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -127,11 +130,14 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 <div class="grid" id="grid"></div>
 <section class="glass dp-panel" aria-labelledby="dpTitle">
 <h2 id="dpTitle">Dynamic programming table</h2>
-<p>Start at ₹0. For each item, add its price to totals from earlier rows and keep any new total within the balance.</p>
+<p>0 = not achievable · 1 = achievable. Each column is an exact spending amount; each item can be used only once.</p>
+<p id="dpNote"></p>
+<div class="dp-scroll" tabindex="0" aria-label="Scrollable binary DP table">
 <table aria-labelledby="dpTitle">
-<thead><tr><th scope="col">Item added</th><th scope="col">New totals</th><th scope="col">Best spend so far</th></tr></thead>
+<thead id="dpHead"></thead>
 <tbody id="dpSteps"></tbody>
 </table>
+</div>
 <p id="dpSummary"></p>
 </section>
 </section>
@@ -264,33 +270,41 @@ function showErr(msg){ const e = $('err'); e.textContent = msg; e.style.display 
 
 const rupees = amount => '₹' + amount.toLocaleString('en-IN');
 
-function renderDpSteps({parent, idx}, prices, names, balance) {
-  const limit = 6;
-  const steps = prices.map(() => ({first: [], count: 0, largest: 0}));
-  // The DP parent records which item first made each total possible.
-  for (let sum = 1; sum <= balance; sum++) {
-    const item = parent[sum];
-    if (item < 0) continue;
-    const step = steps[item];
-    if (step.first.length < limit) step.first.push(sum);
-    step.count++;
-    step.largest = sum;
+function displayColumns(parent, prices, balance, best){
+  const gcd = (a,b) => {while(b){const t=a%b;a=b;b=t;}return a;};
+  const step = prices.reduce(gcd, balance);
+  if (balance/step <= 15) return {columns:Array.from({length:balance/step+1},(_,i)=>i*step), sampled:step>1, note:step>1 ? `Amounts shown in ₹${step} increments; other amounts cannot be reached.` : 'All amounts shown.'};
+  // Count and sample reachable amounts without storing millions of columns.
+  let count=0;
+  for(let j=0;j<=balance;j++) if(parent[j]!==-1) count++;
+  const chosen=new Set([0,best,balance]);
+  const target=Math.min(count,13);
+  let rank=0,next=0;
+  for(let j=0;j<=balance;j++){
+    if(parent[j]===-1) continue;
+    if(next<target && rank===Math.round(next*(count-1)/Math.max(1,target-1))){chosen.add(j);next++;}
+    rank++;
   }
-
-  let best = 0;
-  const rows = ['<tr><th scope="row">Start</th><td>₹0</td><td>₹0</td></tr>'];
-  steps.forEach((step, i) => {
-    best = Math.max(best, step.largest);
-    let totals = step.first.map(rupees).join(' · ') || 'None';
-    if (step.count > limit) {
-      const lowest = step.first.slice(0, limit - 1).map(rupees).join(' · ');
-      totals = lowest + ' … ' + rupees(step.largest) + '<small>' + step.count.toLocaleString('en-IN') + ' new totals in all</small>';
-    }
-    rows.push('<tr><th scope="row">' + esc(names[i]) + '<small>' + rupees(prices[i]) + '</small></th><td>' + totals + '</td><td>' + rupees(best) + '</td></tr>');
-  });
-  $('dpSteps').innerHTML = rows.join('');
-  const cart = idx.slice().reverse().map(i => names[i]).join(' + ') || 'No items fit';
-  $('dpSummary').textContent = cart + ' · Best spend ' + rupees(best) + ' · Remaining ' + rupees(balance - best);
+  return {columns:[...chosen].sort((a,b)=>a-b), sampled:true,note:count<=13?'Only reachable amounts and the gift card balance are shown; omitted amounts are unreachable.':'Representative reachable amounts are shown, including the optimal total and gift card balance. All amounts are calculated internally.'};
+}
+function renderDpSteps({parent, idx}, prices, names, balance) {
+  const best = idx.reduce((total,i)=>total+prices[i],0);
+  const {columns,note} = displayColumns(parent,prices,balance,best);
+  $('dpNote').textContent=note;
+  $('dpHead').innerHTML='<tr><th scope="col">Item / ₹</th>'+columns.map(j=>'<th scope="col">'+j+'</th>').join('')+'</tr>';
+  const rows=[];
+  for(let i=0;i<=prices.length;i++){
+    const title=i===0?'Initial':esc(names[i-1])+'<small>'+rupees(prices[i-1])+'</small>';
+    const cells=columns.map(j=>{
+      const reachable=j===0||(parent[j]>=0&&parent[j]<i);
+      const cls=i===prices.length&&j===best?'dp-best':reachable?'dp-one':'dp-zero';
+      return '<td class="'+cls+'">'+(reachable?1:0)+'</td>';
+    }).join('');
+    rows.push('<tr><th scope="row">'+title+'</th>'+cells+'</tr>');
+  }
+  $('dpSteps').innerHTML=rows.join('');
+  const cart=idx.slice().reverse().map(i=>names[i]).join(' + ')||'No items fit';
+  $('dpSummary').textContent=cart+' · Best spend '+rupees(best)+' · Remaining '+rupees(balance-best);
 }
 
 function run(){
@@ -366,15 +380,23 @@ function randomGreedyTrap(){
   run();
 }
 
+function easyCase(){
+  const B = (8 + Math.floor(Math.random() * 7)) * 10;
+  const n = 3 + Math.floor(Math.random() * 2);
+  const pool = [20,30,40,50,60,70,80,90].filter(p => p <= B);
+  let prices;
+  do {
+    const available = pool.slice();
+    prices = Array.from({length:n}, () => available.splice(Math.floor(Math.random()*available.length),1)[0]);
+  } while (prices.reduce((sum,p)=>sum+p,0)<=B);
+  return {B,prices};
+}
 function randomTest(){
-  const n = 4 + Math.floor(Math.random() * 7);
-  const B = (4 + Math.floor(Math.random() * 37)) * 50;
-  const maxP = Math.max(60, Math.floor(B * 0.8 / 5));
-  const prices = new Set();
-  while (prices.size < n) prices.add((4 + Math.floor(Math.random() * (maxP - 3))) * 5);
-  const names = NAMES.slice().sort(() => Math.random() - .5);
+  const {B, prices} = easyCase();
+  const available = ['Pen','Notebook','Pencil Box','Eraser Pack','Ruler','Sticky Notes','Highlighter','Sketchbook'];
+  const names = prices.map(() => available.splice(Math.floor(Math.random()*available.length),1)[0]);
   $('bal').value = String(B);
-  $('items').value = [...prices].map((p, i) => names[i] + ': ' + p).join(', ');
+  $('items').value = prices.map((p,i) => names[i] + ': ' + p).join(', ');
   showErr('');
   run();
 }
