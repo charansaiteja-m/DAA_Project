@@ -89,15 +89,13 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 .modal-actions .btn-s,.modal-actions .btn-link{padding:6px 14px;font-size:12.5px}
 #readmeBody{white-space:pre-wrap;font:400 13px/1.65 'JetBrains Mono',monospace;color:var(--h);margin:0}
 .dp-panel{margin-top:22px}
-.dp-scroll{overflow-x:auto;margin-top:14px}
-.dp-scroll table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
-.dp-scroll th,.dp-scroll td{padding:8px 10px;text-align:center;border-bottom:1px solid var(--line)}
-.dp-scroll th:first-child{position:sticky;left:0;background:#151515;text-align:left;min-width:100px;max-width:180px;overflow-wrap:anywhere}
-.dp-yes{color:#E6C65C;font-weight:700}
-.dp-best{background:rgba(212,175,55,.15)}
-.dp-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
-.dp-nav input{width:9em}
-.dp-nav button:disabled{opacity:.4;cursor:default}
+.dp-panel table{width:100%;margin:14px 0;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+.dp-panel th,.dp-panel td{padding:9px 6px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.dp-panel thead th:first-child{width:32%}
+.dp-panel thead th:last-child{width:21%}
+.dp-panel tr>:last-child{text-align:right}
+.dp-panel tbody td:last-child{color:#E6C65C;font-weight:600}
+.dp-panel small{display:block;color:var(--b)}
 @media(max-width:860px){.grid,.cols,.fields{grid-template-columns:1fr}.glass{padding:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -129,16 +127,12 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 <div class="grid" id="grid"></div>
 <section class="glass dp-panel" aria-labelledby="dpTitle">
 <h2 id="dpTitle">Dynamic programming table</h2>
-<p>Each column is an exact total. Each row adds one wishlist item to the items already considered. A 1 means that total is reachable using those items, and 0 means it is unreachable.</p>
+<p>Start at ₹0. For each item, add its price to totals from earlier rows and keep any new total within the balance.</p>
+<table aria-labelledby="dpTitle">
+<thead><tr><th scope="col">Item added</th><th scope="col">New totals</th><th scope="col">Best spend so far</th></tr></thead>
+<tbody id="dpSteps"></tbody>
+</table>
 <p id="dpSummary"></p>
-<div class="dp-scroll" tabindex="0" role="region" aria-label="Reachable totals by item"><table id="dpTable" aria-labelledby="dpTitle"></table></div>
-<form class="dp-nav" id="dpNav">
-<button class="btn-s" type="button" id="dpPrev">Previous totals</button>
-<span id="dpRange" aria-live="polite"></span>
-<button class="btn-s" type="button" id="dpNext">Next totals</button>
-<label for="dpJump">Jump to total</label><input id="dpJump" type="number" min="0" step="1" required>
-<button class="btn-s" type="submit">Go</button>
-</form>
 </section>
 </section>
 </main>
@@ -268,63 +262,56 @@ function parse(){
 /* ---------- Rendering ---------- */
 function showErr(msg){ const e = $('err'); e.textContent = msg; e.style.display = msg ? 'block' : 'none'; }
 
-const DP_COLUMNS = 16;
-let dpView = null;
+const rupees = amount => '₹' + amount.toLocaleString('en-IN');
 
-function renderDpPage(total) {
-  if (!dpView) return;
-  const {parent, prices, names, balance, best} = dpView;
-  const start = Math.floor(Math.min(balance, Math.max(0, total)) / DP_COLUMNS) * DP_COLUMNS;
-  const end = Math.min(balance, start + DP_COLUMNS - 1);
-  dpView.start = start;
-  const totals = Array.from({length: end - start + 1}, (_, i) => start + i);
-  const headings = totals.map(s => '<th scope="col">' + s + '</th>').join('');
-  const labels = ['No items', ...names.map((name, i) => (i + 1) + '. ' + name + ' · ' + prices[i])];
-  const rows = labels.map((label, count) => {
-    const cells = totals.map(s => {
-      // parent[s] records the first item that made s reachable.
-      const reachable = s === 0 || (parent[s] >= 0 && parent[s] < count);
-      const highlight = count === prices.length && s === best ? ' dp-best' : '';
-      return '<td class="' + (reachable ? 'dp-yes' : '') + highlight + '">' + Number(reachable) + '</td>';
-    }).join('');
-    return '<tr><th scope="row">' + esc(label) + '</th>' + cells + '</tr>';
-  }).join('');
-  $('dpTable').innerHTML = '<thead><tr><th scope="col">Items considered</th>' + headings + '</tr></thead><tbody>' + rows + '</tbody>';
-  $('dpRange').textContent = 'Showing totals ' + start + '–' + end + ' of 0–' + balance;
-  $('dpJump').value = total;
-  $('dpPrev').disabled = start === 0;
-  $('dpNext').disabled = end === balance;
+function renderDpSteps({parent, idx}, prices, names, balance) {
+  const limit = 6;
+  const steps = prices.map(() => ({first: [], count: 0, largest: 0}));
+  // The DP parent records which item first made each total possible.
+  for (let sum = 1; sum <= balance; sum++) {
+    const item = parent[sum];
+    if (item < 0) continue;
+    const step = steps[item];
+    if (step.first.length < limit) step.first.push(sum);
+    step.count++;
+    step.largest = sum;
+  }
+
+  let best = 0;
+  const rows = ['<tr><th scope="row">Start</th><td>₹0</td><td>₹0</td></tr>'];
+  steps.forEach((step, i) => {
+    best = Math.max(best, step.largest);
+    let totals = step.first.map(rupees).join(' · ') || 'None';
+    if (step.count > limit) {
+      const lowest = step.first.slice(0, limit - 1).map(rupees).join(' · ');
+      totals = lowest + ' … ' + rupees(step.largest) + '<small>' + step.count.toLocaleString('en-IN') + ' new totals in all</small>';
+    }
+    rows.push('<tr><th scope="row">' + esc(names[i]) + '<small>' + rupees(prices[i]) + '</small></th><td>' + totals + '</td><td>' + rupees(best) + '</td></tr>');
+  });
+  $('dpSteps').innerHTML = rows.join('');
+  const cart = idx.slice().reverse().map(i => names[i]).join(' + ') || 'No items fit';
+  $('dpSummary').textContent = cart + ' · Best spend ' + rupees(best) + ' · Remaining ' + rupees(balance - best);
 }
-
-$('dpPrev').addEventListener('click', () => renderDpPage(dpView.start - DP_COLUMNS));
-$('dpNext').addEventListener('click', () => renderDpPage(dpView.start + DP_COLUMNS));
-$('dpNav').addEventListener('submit', event => {
-  event.preventDefault();
-  renderDpPage($('dpJump').valueAsNumber);
-});
 
 function run(){
   const p = parse();
-  if (p.e){ dpView = null; showErr(p.e); $('out').style.display = 'none'; return; }
+  if (p.e){ showErr(p.e); $('out').style.display = 'none'; return; }
   showErr('');
   const {B, w, names} = p;
+  const dp = dynamic(w, B);
+  const optimum = dp.idx.reduce((sum, i) => sum + w[i], 0);
+  renderDpSteps(dp, w, names, B);
   $('grid').innerHTML = ALGOS.map(a => {
-    const r = a.f(w, B);
+    const r = a.k === 'dp' ? dp : a.f(w, B);
     const idx = r.idx.slice().sort((x, y) => x - y);
     const spent = idx.reduce((s, i) => s + w[i], 0);
-    if (a.k === 'dp') {
-      dpView = {parent: r.parent, prices: w, names, balance: B, best: spent};
-      $('dpSummary').textContent = 'Best reachable total: ' + spent + ' of ' + B + ' · Remaining: ' + (B - spent);
-      $('dpJump').max = B;
-      renderDpPage(spent);
-    }
     const waste = B - spent;
-    const opt = waste === 0;
+    const opt = spent === optimum;
     return `<article class="glass card" data-k="${a.k}">
 <div><h3>${a.name}</h3><div class="pills" style="margin-top:10px"><span class="pill">Time: ${a.t}</span><span class="pill">Space: ${a.s}</span></div></div>
 <p>${explain(a, r, spent, B, w.length)}</p>
 <div class="res ${opt ? 'opt' : 'sub'}">
-<div class="verdict">${opt ? 'Zero waste: optimal' : 'Suboptimal: ' + waste + ' left unspent'}</div>
+<div class="verdict">${waste === 0 ? 'Zero waste: optimal' : opt ? 'Optimal spend' : 'Below optimum by ' + rupees(optimum - spent)}</div>
 <div class="meter"><i style="--w:${(spent / B * 100).toFixed(1)}%"></i></div>
 <div class="tags">${idx.length ? idx.map(i => `<span class="tag">${esc(names[i])}</span>`).join('') : '<span class="tag">Nothing fits</span>'}</div>
 <div class="stats"><div><span>Total spent</span><b class="cnt" data-n="${spent}">${spent}</b></div><div><span>Remaining balance</span><b class="cnt" data-n="${waste}">${waste}</b></div></div>
@@ -396,7 +383,6 @@ $('sample').addEventListener('click', randomGreedyTrap);
 $('run').addEventListener('click', run);
 $('random').addEventListener('click', randomTest);
 $('reset').addEventListener('click', () => {
-  dpView = null;
   $('bal').value = ''; $('items').value = ''; showErr(''); $('out').style.display = 'none';
   scrollTo({top: 0, behavior: 'smooth'});
 });
